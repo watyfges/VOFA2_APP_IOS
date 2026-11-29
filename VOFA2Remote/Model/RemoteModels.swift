@@ -114,9 +114,21 @@ struct PCLinkState: Equatable {
         Self.kindTitles.indices.contains(kind) ? Self.kindTitles[kind] : "未知"
     }
 
+    /// TCP 服务端「在监听」不等于「有设备连上」，这里分开表达，避免误导。
     var statusText: String {
         guard isConnected else { return "未连接" }
+        if kind == 2 {
+            if tcpClients > 0 {
+                return "监听中 · \(tcpClients) 个客户端已接入"
+            }
+            return "监听中 · 等待客户端接入"
+        }
         return text.isEmpty ? "已连接 · \(kindTitle)" : "已连接 · \(text)"
+    }
+
+    var actionTitle: String {
+        guard isConnected else { return "连接" }
+        return kind == 2 ? "停止监听" : "断开"
     }
 }
 

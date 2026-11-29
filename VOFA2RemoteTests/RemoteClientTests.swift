@@ -202,23 +202,31 @@ final class RemoteClientTests: XCTestCase {
         let client = makeClient()
         var latest: PCLinkState?
         let firstState = expectation(description: "first state")
+        var reset: XCTestExpectation?
         let opened = expectation(description: "link connected")
         let closed = expectation(description: "link disconnected")
         firstState.assertForOverFulfill = false
         opened.assertForOverFulfill = false
         closed.assertForOverFulfill = false
         var sawSnapshot = false
+        var initialConnected = false
+        var waitingForReset = false
         var waitingForOpen = false
         var waitingForClose = false
 
         client.onEvent = { event in
-            if case .snapshot = event, !sawSnapshot {
+            if case .snapshot(let snapshot) = event, !sawSnapshot {
                 sawSnapshot = true
+                initialConnected = snapshot.link.isConnected
                 firstState.fulfill()
                 return
             }
             guard case .pcLink(let link) = event else { return }
             latest = link
+            if waitingForReset, !link.isConnected {
+                waitingForReset = false
+                reset?.fulfill()
+            }
             if waitingForOpen, link.isConnected {
                 waitingForOpen = false
                 opened.fulfill()
@@ -231,6 +239,15 @@ final class RemoteClientTests: XCTestCase {
 
         client.connect()
         wait(for: [firstState], timeout: 10)
+
+        // 上一个用例可能把 mock 留在「监听中」，先归零再测 open。
+        if initialConnected {
+            let resetExpectation = expectation(description: "link reset")
+            reset = resetExpectation
+            waitingForReset = true
+            client.closeLink()
+            wait(for: [resetExpectation], timeout: 10)
+        }
 
         waitingForOpen = true
         client.openLink(kind: 4)  // 演示：不依赖硬件

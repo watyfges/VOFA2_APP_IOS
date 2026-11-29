@@ -24,6 +24,8 @@ final class TuningViewController: UIViewController {
     private var currentGroup: String = ""
     private var linkState: LinkState = .idle
     private var onlineClients = 0
+    /// 服务端分配的会话号，用来识别「自己写入的回声」。
+    private var sessionId = 0
     private var dragControlID: Int?
     private var isSendingOneClick = false
     private var hintResetWork: DispatchWorkItem?
@@ -179,8 +181,10 @@ final class TuningViewController: UIViewController {
 
         peerLabel.font = .preferredFont(forTextStyle: .caption1)
         peerLabel.textColor = .tertiaryLabel
-        peerLabel.numberOfLines = 0
-        peerLabel.isHidden = true
+        peerLabel.numberOfLines = 1
+        // 常驻占位：显示/隐藏会改变状态卡高度，整个页面跟着上下跳。
+        peerLabel.isHidden = false
+        peerLabel.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
         retryButton.setTitle("重新连接", for: .normal)
         retryButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
@@ -350,6 +354,7 @@ final class TuningViewController: UIViewController {
             updateStatusUI()
 
         case .welcome(let info):
+            sessionId = info.session
             if !info.serverName.isEmpty {
                 title = info.serverName
             }
@@ -424,13 +429,14 @@ final class TuningViewController: UIViewController {
         if let path = indexPath(forControl: id), let cell = tableView.cellForRow(at: path) as? ControlCell {
             cell.applyEcho(value)
         }
-        if let from = from, from != "pc" {
-            if let control = snapshot.control(id: id) {
-                showPeerHint("另一台手机正在调整 \(control.label)")
-            }
-        } else {
-            if let control = snapshot.control(id: id) {
+        // 服务端会把自己的写入原样广播回来，来源是自己的 session 时不要提示，
+        // 否则拖一下滑块就满屏「另一台设备正在修改」。
+        if let control = snapshot.control(id: id) {
+            let origin = from ?? ""
+            if origin == "pc" {
                 showPeerHint("PC 正在调整 \(control.label)")
+            } else if !origin.isEmpty, origin != "c\(sessionId)" {
+                showPeerHint("另一台手机正在调整 \(control.label)")
             }
         }
     }
@@ -701,11 +707,10 @@ final class TuningViewController: UIViewController {
 
     private func showPeerHint(_ text: String, persistent: Bool = false) {
         peerLabel.text = text
-        peerLabel.isHidden = false
         hintResetWork?.cancel()
         guard !persistent else { return }
         let work = DispatchWorkItem { [weak self] in
-            self?.peerLabel.isHidden = true
+            self?.peerLabel.text = nil
         }
         hintResetWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
