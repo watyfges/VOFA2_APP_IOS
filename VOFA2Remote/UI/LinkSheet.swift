@@ -28,6 +28,7 @@ final class LinkSheetViewController: UIViewController {
 
     private var state: PCLinkState
     private var userPickedKind = false
+    private var userPickedPort = false
 
     private let statusLabel = UILabel()
     private let kindScroll = UIScrollView()
@@ -269,7 +270,11 @@ final class LinkSheetViewController: UIViewController {
         if !newState.ports.isEmpty {
             portButton.menu = makePortMenu(newState.ports)
         }
-        if !userPickedKind {
+        if newState.isConnected {
+            // 连上以后以 PC 为准，下次断开会跟随 PC 的端口。
+            userPickedPort = false
+        }
+        if !userPickedPort {
             let title = newState.serialPort.isEmpty ? "选择端口" : newState.serialPort
             portButton.setTitle(title, for: .normal)
         }
@@ -290,6 +295,8 @@ final class LinkSheetViewController: UIViewController {
         let actions = ports.map { port in
             UIAction(title: port) { [weak self] _ in
                 guard let self = self else { return }
+                // 状态推送会回填 PC 当前端口，别把用户刚选的覆盖掉。
+                self.userPickedPort = true
                 self.portButton.setTitle(port, for: .normal)
             }
         }
