@@ -28,8 +28,6 @@ final class LinkSheetViewController: UIViewController {
 
     private var state: PCLinkState
     private var userPickedKind = false
-    private var knownPorts: [String] = []
-    private var pendingAction: DispatchWorkItem?
 
     private let statusLabel = UILabel()
     private let kindScroll = UIScrollView()
@@ -259,9 +257,7 @@ final class LinkSheetViewController: UIViewController {
 
     /// 服务端推回的状态，永远以它为准。
     func applyState(_ newState: PCLinkState, forceKind: Bool = false) {
-        guard isViewLoaded else { return }
         state = newState
-        setActionPending(false)
         statusLabel.text = newState.statusText
         statusLabel.textColor = newState.isConnected ? Theme.accent : .secondaryLabel
 
@@ -270,11 +266,8 @@ final class LinkSheetViewController: UIViewController {
             updateKindChips()
         }
 
-        if newState.ports != knownPorts {
-            knownPorts = newState.ports
-            if !newState.ports.isEmpty {
-                portButton.menu = makePortMenu(newState.ports)
-            }
+        if !newState.ports.isEmpty {
+            portButton.menu = makePortMenu(newState.ports)
         }
         if !userPickedKind {
             let title = newState.serialPort.isEmpty ? "选择端口" : newState.serialPort
@@ -291,27 +284,6 @@ final class LinkSheetViewController: UIViewController {
     func showError(_ text: String) {
         hintLabel.text = text
         hintLabel.textColor = Theme.danger
-        setActionPending(false)
-    }
-
-    /// 请求发出后锁住按钮，收到状态或超时才放开，避免重复 open/close。
-    private func setActionPending(_ pending: Bool) {
-        pendingAction?.cancel()
-        guard pending else {
-            actionButton.isEnabled = true
-            actionButton.alpha = 1
-            return
-        }
-        actionButton.isEnabled = false
-        actionButton.alpha = 0.5
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.actionButton.isEnabled = true
-            self.actionButton.alpha = 1
-            self.showError("PC 没有响应，检查端口是否被占用后重试")
-        }
-        pendingAction = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
     }
 
     private func makePortMenu(_ ports: [String]) -> UIMenu {
@@ -385,10 +357,10 @@ final class LinkSheetViewController: UIViewController {
             button.setTitleColor(isSelected ? .white : .label, for: .normal)
         }
         // 小屏放不下五项：把当前选中项滚进视野，别让人以为没选中。
-        guard kindButtons.indices.contains(selectedKind) else { return }
-        let target = kindButtons[selectedKind].frame.insetBy(dx: -8, dy: 0)
-        DispatchQueue.main.async { [weak self] in
-            self?.kindScroll.scrollRectToVisible(target, animated: false)
+        kindScroll.layoutIfNeeded()
+        if kindButtons.indices.contains(selectedKind) {
+            let target = kindButtons[selectedKind].frame.insetBy(dx: -8, dy: 0)
+            kindScroll.scrollRectToVisible(target, animated: false)
         }
     }
 
@@ -401,8 +373,6 @@ final class LinkSheetViewController: UIViewController {
     }
 
     @objc private func actionTapped() {
-        guard actionButton.isEnabled else { return }
-        setActionPending(true)
         if state.isConnected {
             onDisconnect?()
             hintLabel.text = "正在请求 PC 断开…"
